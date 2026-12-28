@@ -1,0 +1,74 @@
+name: Release SDK
+
+on:
+  workflow_dispatch:
+    inputs:
+      asitus_version:
+        description: "Analysis Situs version to package"
+        required: true
+        default: "master"
+      release_name:
+        description: "Title"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      ASITUS_VERSION: ${{ inputs.asitus_version }}
+      RELEASE_NAME: ${{ inputs.release_name }}
+    steps:
+      - name: Download libpack
+        shell: cmd
+        run: curl -fSL "https://analysissitus.org/files/libpacks/analysissitus-libpack-msvc2019-2026.2.zip" -o libpack.zip
+
+      - name: Unpack libpack
+        shell: cmd
+        run: |
+          mkdir libpack
+          tar -xf libpack.zip -C libpack --strip-components=1
+      
+      - name: Download source
+        shell: cmd
+        run: curl -fSL "https://gitlab.com/ssv/AnalysisSitus/-/archive/%ASITUS_VERSION%/AnalysisSitus-%ASITUS_VERSION%.tar.gz" -o AnalysisSitus.tar.gz
+      
+      - name: Unpack source
+        shell: cmd
+        run: |
+          mkdir AnalysisSitus
+          tar -xzf AnalysisSitus.tar.gz -C AnalysisSitus --strip-components=1
+      
+      - name: Configure project
+        working-directory: AnalysisSitus
+        run: cmake -G "Visual Studio 17 2022" -A x64 -S . -B build -D3RDPARTY_DIR="${{ github.workspace }}/libpack" -DINSTALL_DIR="${{ github.workspace }}/AnalysisSitus/install"
+      
+      - name: Build debug version
+        working-directory: AnalysisSitus
+        run: cmake --build build --config Debug --parallel
+
+      - name: Install debug version
+        working-directory: AnalysisSitus
+        run: cmake --install build --config Debug
+      
+      - name: Build release version
+        working-directory: AnalysisSitus
+        run: cmake --build build --config Release --parallel
+
+      - name: Install release version
+        working-directory: AnalysisSitus
+        run: cmake --install build --config Release
+      
+      - name: Pack release files
+        shell: cmd
+        working-directory: AnalysisSitus/install
+        run: 7z a -t7z "${{ github.workspace }}/AnalysisSitus-%ASITUS_VERSION%-win64.7z" *
+
+      - name: Create release and upload
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "%RELEASE_NAME%" --title "%RELEASE_NAME%" "AnalysisSitus-%ASITUS_VERSION%-win64.7z"
